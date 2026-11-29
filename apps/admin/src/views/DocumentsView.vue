@@ -14,7 +14,9 @@ import {
 const DOCUMENT_CATEGORIES: DocumentCategory[] = ['法寶略節', '法師說法']
 import AdminDataTable from '../components/AdminDataTable.vue'
 import AppDrawer from '../components/AppDrawer.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
 import { useDrawer } from '../composables/useDrawer'
+import { columnsForAccess, useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { badgeClass } from '../lib/badge'
 import { extractDocumentText } from '../lib/docText'
@@ -25,6 +27,7 @@ import { useUiStore } from '../stores/ui'
 
 const data = useDataStore()
 const ui = useUiStore()
+const canWrite = useCanWrite('documents')
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
 const dialog = useDialog()
 const uploadingFile = ref(false)
@@ -100,6 +103,7 @@ function documentStoragePath(file: File): string {
 }
 
 async function uploadDocumentFile(event: Event) {
+  if (!canWrite.value) return
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
@@ -161,6 +165,7 @@ function openEdit(d: DocumentRow) {
 }
 
 async function save() {
+  if (!canWrite.value) return
   const p = {
     name: form.name.trim() || '（未命名文檔）',
     description: form.description.trim(),
@@ -239,6 +244,7 @@ function del(document: DocumentRow) {
 }
 
 async function removeDocument(id: number) {
+  if (!canWrite.value) return
   const sutra = linkedSutra(id)
   try {
     await api.documents.remove(id)
@@ -282,8 +288,7 @@ const columns: DataTableColumns<DocumentRow> = [
     title: '分類',
     key: 'category',
     width: 96,
-    render: (row) =>
-      h('span', { class: 'text-[13px] text-[#6b5a48]' }, row.category ?? '法寶略節'),
+    render: (row) => h('span', { class: 'text-[13px] text-[#6b5a48]' }, row.category ?? '法寶略節'),
   },
   {
     title: '檔名（pdfs/…）',
@@ -331,19 +336,22 @@ const columns: DataTableColumns<DocumentRow> = [
   },
 ]
 
+const tableColumns = computed(() => columnsForAccess(columns, canWrite.value))
+
 onMounted(() => {
-  if (ui.consumeDrawer('documents')) setTimeout(openNew, 100)
+  if (ui.consumeDrawer('documents') && canWrite.value) setTimeout(openNew, 100)
 })
 </script>
 
 <template>
   <div>
-    <div class="row-between">
+    <ReadOnlyBanner :show="!canWrite" />
+    <div v-if="canWrite" class="row-between">
       <button class="btn btn-dark" @click="openNew">＋ 新增文檔</button>
     </div>
 
     <AdminDataTable
-      :columns="columns"
+      :columns="tableColumns"
       :data="data.documents"
       :loading="!data.loaded"
       item-label="文檔"
@@ -383,7 +391,7 @@ onMounted(() => {
           name="document-filename"
           placeholder="例：heart-sutra.pdf"
         />
-        <div class="document-file-actions">
+        <div v-if="canWrite" class="document-file-actions">
           <label
             class="btn btn-outline btn-sm cursor-pointer"
             :class="{ 'pointer-events-none opacity-60': uploadingFile }"
@@ -417,7 +425,7 @@ onMounted(() => {
         儲存後會自動同步「線上閱讀」：新增時自動抽取檔案文字建立經文（掃描檔抽不出文字則建草稿，請至經文管理補內文）；改名、狀態與刪除也會連動。
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="save">儲存文檔</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="save">儲存文檔</button>
       </template>
     </AppDrawer>
   </div>

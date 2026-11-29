@@ -57,7 +57,7 @@ Deployed as two separate Vercel projects: web (`huayuan-web.vercel.app`) and adm
 
 ## Security invariants (do not regress)
 
-- **Role model**: `profiles.role` is `super_admin` | `admin`; RLS checks role, not mere login. Anonymous users can only `SELECT` published content, and on `registrations` only `INSERT` — never `SELECT` (personal data protection).
+- **Role model**: `profiles.role` is `super_admin` (主人事, always full access) | `admin` (副人事). Deputies are limited by `staff_permissions` per feature: `edit` / `view` / `none` (missing row = none). 帳號管理 stays super_admin-only. RLS checks role plus feature access, not mere login. Anonymous users can only `SELECT` published content, and on `registrations` only `INSERT` — never `SELECT` (personal data protection).
 - **Storage buckets** (`pdfs`, `images`): public read, admin-role write only.
 - **`service_role` never leaves the Edge Function.** Frontends only ever hold the publishable/anon key.
 - **XSS**: any DB-sourced text inserted into the DOM goes through `escapeHtml`. `contact.map_embed` stores a URL (not HTML); iframes are only built from `resolveMapEmbedSrc`-validated whitelist URLs — never render stored HTML.

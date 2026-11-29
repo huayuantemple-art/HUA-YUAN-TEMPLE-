@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import { type DataTableColumns } from 'naive-ui'
 import type { ContactMessage } from '@huayuan/shared'
 import AdminDataTable from '../components/AdminDataTable.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
+import { columnsForAccess, useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { badgeClass } from '../lib/badge'
 import { toast } from '../lib/toast'
 
 const rows = ref<ContactMessage[]>([])
 const loading = ref(true)
+const canWrite = useCanWrite('questions')
 
 async function fetchList() {
   loading.value = true
@@ -21,6 +24,7 @@ async function fetchList() {
 }
 
 async function toggleStatus(row: ContactMessage) {
+  if (!canWrite.value) return
   const next = row.status === '已回覆' ? '未回覆' : '已回覆'
   try {
     await api.contactMessages.update(row.id, { status: next })
@@ -30,6 +34,8 @@ async function toggleStatus(row: ContactMessage) {
     toast('更新失敗：' + (error as Error).message, true)
   }
 }
+
+const tableColumns = computed(() => columnsForAccess(columns, canWrite.value))
 
 onMounted(fetchList)
 
@@ -57,7 +63,11 @@ const columns: DataTableColumns<ContactMessage> = [
     key: 'created_at',
     width: 110,
     render: (row) =>
-      h('span', { class: 'text-xs text-muted' }, row.created_at ? row.created_at.slice(0, 10) : '—'),
+      h(
+        'span',
+        { class: 'text-xs text-muted' },
+        row.created_at ? row.created_at.slice(0, 10) : '—',
+      ),
   },
   {
     title: '狀態',
@@ -87,8 +97,9 @@ const columns: DataTableColumns<ContactMessage> = [
 
 <template>
   <div>
+    <ReadOnlyBanner :show="!canWrite" />
     <AdminDataTable
-      :columns="columns"
+      :columns="tableColumns"
       :data="rows"
       :loading="loading"
       item-label="提問"

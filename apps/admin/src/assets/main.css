@@ -4,6 +4,14 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
+/* 副人事瀏覽模式包住表單時,去掉 fieldset 預設框線 */
+.perm-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 /* ══ 以下為舊站 admin.html <style> 原樣移植(source of truth)══
    SPA 化僅兩處調整:
    - 移除 #app{display:none}(登入/後台切換改由 Vue Router 控制)

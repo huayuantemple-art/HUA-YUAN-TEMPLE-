@@ -2,18 +2,28 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { badgeClass } from '../lib/badge'
+import { useAuthStore } from '../stores/auth'
 import { useDataStore } from '../stores/data'
 import { useUiStore } from '../stores/ui'
 
 const router = useRouter()
+const auth = useAuthStore()
 const data = useDataStore()
 const ui = useUiStore()
 
 const stat = (n: number) => (data.loaded ? String(n) : '—')
 const recent = computed(() => data.announcements.slice(0, 5))
+const showQuick = computed(
+  () =>
+    auth.canWrite('announcements') ||
+    auth.canWrite('courses') ||
+    auth.canWrite('documents') ||
+    auth.canRead('registrations'),
+)
 
 // 同舊站快速操作:導頁後自動開「新增」抽屜
 function quickNew(view: 'announcements' | 'courses' | 'documents') {
+  if (!auth.canWrite(view)) return
   ui.requestDrawer(view)
   void router.push({ name: view })
 }
@@ -22,27 +32,27 @@ function quickNew(view: 'announcements' | 'courses' | 'documents') {
 <template>
   <div>
     <div class="stats-grid">
-      <div class="stat">
+      <div v-if="auth.canRead('announcements')" class="stat">
         <div class="stat-lbl">公告</div>
         <span class="stat-val">{{ stat(data.announcements.length) }}</span>
         <span class="stat-sub">則</span>
       </div>
-      <div class="stat">
+      <div v-if="auth.canRead('courses')" class="stat">
         <div class="stat-lbl">課程</div>
         <span class="stat-val">{{ stat(data.courses.length) }}</span>
         <span class="stat-sub">門</span>
       </div>
-      <div class="stat">
+      <div v-if="auth.canRead('videos')" class="stat">
         <div class="stat-lbl">影音</div>
         <span class="stat-val">{{ stat(data.videos.length) }}</span>
         <span class="stat-sub">部</span>
       </div>
-      <div class="stat">
+      <div v-if="auth.canRead('documents')" class="stat">
         <div class="stat-lbl">佛法文檔</div>
         <span class="stat-val">{{ stat(data.documents.length) }}</span>
         <span class="stat-sub">份</span>
       </div>
-      <div class="stat">
+      <div v-if="auth.canRead('registrations')" class="stat">
         <div class="stat-lbl">報名總數</div>
         <span class="stat-val">{{ stat(data.registrations.length) }}</span>
         <span class="stat-sub">人</span>
@@ -50,7 +60,7 @@ function quickNew(view: 'announcements' | 'courses' | 'documents') {
     </div>
 
     <div style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 18px">
-      <div class="card card-pad">
+      <div v-if="auth.canRead('announcements')" class="card card-pad">
         <div class="row-between" style="margin-bottom: 14px">
           <div class="sec-title">最近公告</div>
           <span class="edit-link" @click="router.push({ name: 'announcements' })">管理全部 →</span>
@@ -89,25 +99,33 @@ function quickNew(view: 'announcements' | 'courses' | 'documents') {
         </template>
       </div>
 
-      <div class="card card-pad">
+      <div v-if="showQuick" class="card card-pad">
         <div class="sec-title mb-2">快速操作</div>
         <div class="quick-list">
-          <div class="quick-item" @click="quickNew('announcements')">
+          <div
+            v-if="auth.canWrite('announcements')"
+            class="quick-item"
+            @click="quickNew('announcements')"
+          >
             <div class="quick-icon">✦</div>
             <div style="flex: 1; font-size: 14px">新增公告</div>
             <span style="color: #c9bca8">›</span>
           </div>
-          <div class="quick-item" @click="quickNew('courses')">
+          <div v-if="auth.canWrite('courses')" class="quick-item" @click="quickNew('courses')">
             <div class="quick-icon">✎</div>
             <div style="flex: 1; font-size: 14px">新增課程</div>
             <span style="color: #c9bca8">›</span>
           </div>
-          <div class="quick-item" @click="quickNew('documents')">
+          <div v-if="auth.canWrite('documents')" class="quick-item" @click="quickNew('documents')">
             <div class="quick-icon">▤</div>
             <div style="flex: 1; font-size: 14px">新增佛法文檔</div>
             <span style="color: #c9bca8">›</span>
           </div>
-          <div class="quick-item" @click="router.push({ name: 'registrations' })">
+          <div
+            v-if="auth.canRead('registrations')"
+            class="quick-item"
+            @click="router.push({ name: 'registrations' })"
+          >
             <div class="quick-icon">✓</div>
             <div style="flex: 1; font-size: 14px">查看報名資料</div>
             <span style="color: #c9bca8">›</span>

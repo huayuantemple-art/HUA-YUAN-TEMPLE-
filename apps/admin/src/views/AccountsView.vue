@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { useDialog, type DataTableColumns } from 'naive-ui'
-import type { Profile } from '@huayuan/shared'
+import {
+  ADMIN_FEATURES,
+  FEATURE_ACCESS_OPTIONS,
+  isAdminFeatureKey,
+  isFeatureAccess,
+  type AdminFeatureKey,
+  type FeatureAccess,
+  type Profile,
+} from '@huayuan/shared'
 import AdminDataTable from '../components/AdminDataTable.vue'
 import AppDrawer from '../components/AppDrawer.vue'
 import { useDrawer } from '../composables/useDrawer'
@@ -11,7 +19,25 @@ import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
+const perms = useDrawer()
 const dialog = useDialog()
+
+function blankAccess(): Record<AdminFeatureKey, FeatureAccess> {
+  return Object.fromEntries(ADMIN_FEATURES.map((feature) => [feature.key, 'none'])) as Record<
+    AdminFeatureKey,
+    FeatureAccess
+  >
+}
+
+const permTarget = ref<Profile | null>(null)
+const permDraft = reactive(blankAccess())
+const permSaving = ref(false)
+const contentFeatures = computed(() =>
+  ADMIN_FEATURES.filter((feature) => feature.group === 'content'),
+)
+const settingsFeatures = computed(() =>
+  ADMIN_FEATURES.filter((feature) => feature.group === 'settings'),
+)
 
 const profiles = ref<Profile[]>([])
 const loading = ref(true)
@@ -59,9 +85,52 @@ async function save() {
     toast('建立失敗：' + (error as Error).message, true)
     return
   }
-  toast('帳號已建立')
+  toast('帳號已建立，請設定功能權限')
   closeDrawer()
   await fetchProfiles()
+  const created = profiles.value.find((row) => row.email === email)
+  if (created) await openPerms(created)
+}
+
+async function openPerms(row: Profile) {
+  permTarget.value = row
+  const next = blankAccess()
+  const { data, error } = await supabase
+    .from('staff_permissions')
+    .select('feature, access')
+    .eq('profile_id', row.id)
+  if (error) {
+    toast('讀取權限失敗：' + error.message, true)
+    return
+  }
+  for (const grant of (data as { feature: string; access: string }[] | null) ?? []) {
+    if (isAdminFeatureKey(grant.feature) && isFeatureAccess(grant.access)) {
+      next[grant.feature] = grant.access
+    }
+  }
+  Object.assign(permDraft, next)
+  perms.openDrawer()
+}
+
+async function savePerms() {
+  if (!permTarget.value || permSaving.value) return
+  const profileId = permTarget.value.id
+  permSaving.value = true
+  const rows = ADMIN_FEATURES.map((feature) => ({
+    profile_id: profileId,
+    feature: feature.key,
+    access: permDraft[feature.key],
+  }))
+  const { error } = await supabase.from('staff_permissions').upsert(rows, {
+    onConflict: 'profile_id,feature',
+  })
+  permSaving.value = false
+  if (error) {
+    toast('儲存權限失敗：' + error.message, true)
+    return
+  }
+  toast('權限已儲存')
+  perms.closeDrawer()
 }
 
 function deletable(p: Profile): boolean {
@@ -104,7 +173,7 @@ const columns: DataTableColumns<Profile> = [
       h(
         'span',
         { class: ['badge', row.role === 'super_admin' ? 'b-warn' : 'b-draft'] },
-        row.role === 'super_admin' ? '超級管理員' : '管理員',
+        row.role === 'super_admin' ? '主人事' : '副人事',
       ),
   },
   {
@@ -121,11 +190,28 @@ const columns: DataTableColumns<Profile> = [
   {
     title: '操作',
     key: 'actions',
-    width: 110,
+    width: 150,
     align: 'right',
     render: (row) =>
       deletable(row)
-        ? h('button', { type: 'button', class: 'btn-del', onClick: () => del(row) }, '刪除')
+        ? h(
+            'span',
+            { class: 'inline-flex items-center justify-end gap-[10px] whitespace-nowrap' },
+            [
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class:
+                    'edit-link appearance-none border-0 bg-transparent p-0 font-[inherit] leading-[inherit]',
+                  onClick: () => openPerms(row),
+                },
+                '權限',
+              ),
+              h('span', { class: 'divider' }, '|'),
+              h('button', { type: 'button', class: 'btn-del', onClick: () => del(row) }, '刪除'),
+            ],
+          )
         : h('span', { class: 'text-[13px] text-muted' }, '—'),
   },
 ]
@@ -134,7 +220,9 @@ const columns: DataTableColumns<Profile> = [
 <template>
   <div>
     <div class="row-between">
-      <div class="text-muted text-sm">管理後台登入帳號；新增之子帳號角色為 admin</div>
+      <div class="text-muted text-sm">
+        主人事可使用全部功能。新增的副人事預設不開放任何功能，請按「權限」逐項設定。
+      </div>
       <button class="btn btn-dark" @click="openNew">＋ 新增帳號</button>
     </div>
 
@@ -157,6 +245,68 @@ const columns: DataTableColumns<Profile> = [
       </div>
       <template #save>
         <button class="btn btn-gold" @click="save">建立帳號</button>
+      </template>
+    </AppDrawer>
+
+    <AppDrawer
+      :title="permTarget ? `${permTarget.email} 的權限` : '功能權限'"
+      :visible="perms.visible.value"
+      :open="perms.open.value"
+      @close="perms.closeDrawer"
+    >
+      <p class="text-muted mb-2" style="font-size: 13px; line-height: 1.8">
+        可以使用可以改資料；只能瀏覽可以看、不能改；不開放不會出現在選單，直接開啟網址也會被拒絕。帳號管理僅主人事可用。
+      </p>
+      <div class="sec-title mb-2">內容管理</div>
+      <div
+        v-for="feature in contentFeatures"
+        :key="feature.key"
+        style="
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 8px 0;
+          border-bottom: 1px solid #f0ece3;
+        "
+      >
+        <span style="font-size: 14px">{{ feature.label }}</span>
+        <select v-model="permDraft[feature.key]" class="inp" style="width: 132px">
+          <option
+            v-for="option in FEATURE_ACCESS_OPTIONS"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+      </div>
+      <div class="sec-title mb-2" style="margin-top: 18px">網站設定</div>
+      <div
+        v-for="feature in settingsFeatures"
+        :key="feature.key"
+        style="
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 8px 0;
+          border-bottom: 1px solid #f0ece3;
+        "
+      >
+        <span style="font-size: 14px">{{ feature.label }}</span>
+        <select v-model="permDraft[feature.key]" class="inp" style="width: 132px">
+          <option
+            v-for="option in FEATURE_ACCESS_OPTIONS"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+      </div>
+      <template #save>
+        <button class="btn btn-gold" :disabled="permSaving" @click="savePerms">儲存權限</button>
       </template>
     </AppDrawer>
   </div>

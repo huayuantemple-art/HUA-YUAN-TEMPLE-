@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { h, reactive, ref } from 'vue'
+import { computed, h, reactive, ref } from 'vue'
 import { useDialog, type DataTableColumns } from 'naive-ui'
 import type { Sutra, SutraStatus } from '@huayuan/shared'
 import AdminDataTable from '../components/AdminDataTable.vue'
 import AppDrawer from '../components/AppDrawer.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
 import { useDrawer } from '../composables/useDrawer'
+import { columnsForAccess, useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { badgeClass } from '../lib/badge'
 import { toast } from '../lib/toast'
 import { useDataStore } from '../stores/data'
 
 const data = useDataStore()
+const canWrite = useCanWrite('sutras')
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
 const dialog = useDialog()
 
@@ -55,6 +58,7 @@ function openEdit(sutra: Sutra) {
 }
 
 async function save() {
+  if (!canWrite.value) return
   const payload = {
     seq: Number(form.seq) || nextSeq(),
     title: form.title.trim() || '（未命名經文）',
@@ -96,6 +100,7 @@ function del(sutra: Sutra) {
 }
 
 async function removeSutra(id: number) {
+  if (!canWrite.value) return
   try {
     await api.sutras.remove(id)
   } catch (error) {
@@ -171,17 +176,22 @@ const columns: DataTableColumns<Sutra> = [
       ]),
   },
 ]
+
+const tableColumns = computed(() => columnsForAccess(columns, canWrite.value))
 </script>
 
 <template>
   <div>
+    <ReadOnlyBanner :show="!canWrite" />
     <div class="row-between">
-      <div class="text-muted" style="font-size: 14px">調整 seq、狀態或內文後，前台列表與閱讀頁會依資料庫內容呈現。</div>
-      <button class="btn btn-dark" @click="openNew">＋ 新增經文</button>
+      <div class="text-muted" style="font-size: 14px">
+        調整 seq、狀態或內文後，前台列表與閱讀頁會依資料庫內容呈現。
+      </div>
+      <button v-if="canWrite" class="btn btn-dark" @click="openNew">＋ 新增經文</button>
     </div>
 
     <AdminDataTable
-      :columns="columns"
+      :columns="tableColumns"
       :data="data.sutras"
       :loading="!data.loaded"
       item-label="經文"
@@ -219,7 +229,7 @@ const columns: DataTableColumns<Sutra> = [
         </select>
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="save">儲存經文</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="save">儲存經文</button>
       </template>
     </AppDrawer>
   </div>

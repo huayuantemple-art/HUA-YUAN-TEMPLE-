@@ -34,6 +34,18 @@
 - **WHEN** `super_admin` 刪除某子帳號
 - **THEN** Edge Function 移除該 `auth.users` 與其 `profiles` 紀錄
 
+### Requirement: 主人事設定副人事功能權限
+
+帳號管理 SHALL 讓 `super_admin` 為每個 `admin`、每個可指派功能設定 `edit`(可以使用)、`view`(只能瀏覽)或 `none`(不開放)。後台導覽 MUST 只顯示 `view` 或 `edit` 的功能;直接開啟 `none` 的網址 MUST 被拒絕。`view` MUST 能看資料,且 MUST NOT 提供新增、修改、刪除、上傳或儲存。新建立的 `admin` MUST 預設為全部 `none`(不預先建立帳號)。既有 `admin` 在權限表第一次建立時 SHALL 回填為 `edit`,直到主人事改掉。
+
+#### Scenario: 主人事把某功能設成只能瀏覽
+- **WHEN** `super_admin` 將某副人事的課程管理設為 `view` 並儲存
+- **THEN** 該副人事看得到課程、不能改課程,且資料庫拒絕其寫入
+
+#### Scenario: 不開放的功能不出現也不能直連
+- **WHEN** 某副人事的問題提問為 `none`
+- **THEN** 側欄沒有問題提問,直接開啟該網址會被導離
+
 ### Requirement: 保留既有最高權限帳號
 
 系統 SHALL 沿用資料庫中既有的最高權限帳號,並將其標記為 `super_admin`;帳號管理流程 MUST NOT 破壞或降權此帳號。

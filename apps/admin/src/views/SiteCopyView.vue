@@ -8,12 +8,15 @@ import {
   type SiteCopyKey,
 } from '@huayuan/shared'
 import AppDrawer from '../components/AppDrawer.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
 import { useDrawer } from '../composables/useDrawer'
+import { useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { toast } from '../lib/toast'
 import { useDataStore } from '../stores/data'
 
 const data = useDataStore()
+const canWrite = useCanWrite('site-copy')
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
 
 /** key 由 shared 清單定義,後台僅編輯值 — 不開放自由新增 key(site-copy-cms design 決策 3) */
@@ -49,7 +52,7 @@ function openEdit(def: SiteCopyDef) {
 }
 
 async function save() {
-  if (!form.def) return
+  if (!canWrite.value || !form.def) return
   try {
     await api.siteContent.upsert(form.def.key, form.value.trim())
   } catch (error) {
@@ -65,6 +68,7 @@ async function save() {
 
 <template>
   <div style="max-width: 860px">
+    <ReadOnlyBanner :show="!canWrite" />
     <div class="text-muted" style="font-size: 14px; margin-bottom: 18px">
       文案項目由程式定義,此處編輯顯示的文字;留空即恢復預設文案。前台於儲存後約一分鐘內更新。
     </div>
@@ -98,7 +102,9 @@ async function save() {
           {{ effectiveValue(def.key).split('\n')[0] }}
         </span>
         <span v-if="!hasDbValue(def.key)" class="badge b-draft" style="flex-shrink: 0">預設</span>
-        <span class="edit-link" style="flex-shrink: 0" @click="openEdit(def)">編輯</span>
+        <span v-if="canWrite" class="edit-link" style="flex-shrink: 0" @click="openEdit(def)"
+          >編輯</span
+        >
       </div>
     </div>
 
@@ -119,12 +125,12 @@ async function save() {
       </div>
       <div class="fr">
         <label class="lbl">預設文案(留空時顯示)</label>
-        <div class="text-muted" style="font-size: 13px; line-height: 1.9; white-space: pre-wrap">{{
-          form.def?.defaultValue
-        }}</div>
+        <div class="text-muted" style="font-size: 13px; line-height: 1.9; white-space: pre-wrap">
+          {{ form.def?.defaultValue }}
+        </div>
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="save">儲存文案</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="save">儲存文案</button>
       </template>
     </AppDrawer>
   </div>
