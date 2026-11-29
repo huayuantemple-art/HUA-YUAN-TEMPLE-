@@ -25,7 +25,7 @@ check() {
 # 1. 完全匿名(無任何憑證)→ 拒絕
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$FN_URL" \
   -H 'Content-Type: application/json' \
-  -d '{"action":"create","email":"x@example.com","password":"password123"}')
+  -d '{"action":"create","email":"x@example.com"}')
 check "匿名(無憑證)呼叫被拒" "401" "$code"
 
 # 2. 僅帶 anon/publishable key(非使用者 JWT)→ 拒絕
@@ -33,7 +33,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$FN_URL" \
   -H "apikey: $SUPABASE_ANON_KEY" \
   -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"action":"create","email":"x@example.com","password":"password123"}')
+  -d '{"action":"create","email":"x@example.com"}')
 check "anon key 冒充 JWT 呼叫被拒" "401" "$code"
 
 # 3. 一般 admin(非 super_admin)JWT → 403
@@ -48,7 +48,7 @@ if [[ -n "${ADMIN_EMAIL:-}" && -n "${ADMIN_PASSWORD:-}" ]]; then
       -H "apikey: $SUPABASE_ANON_KEY" \
       -H "Authorization: Bearer $token" \
       -H 'Content-Type: application/json' \
-      -d '{"action":"create","email":"x@example.com","password":"password123"}')
+      -d '{"action":"create","email":"x@example.com"}')
     check "非 super_admin JWT 呼叫被拒" "403" "$code"
   else
     echo "SKIP  非 super_admin 測試:登入失敗(檢查 ADMIN_EMAIL/ADMIN_PASSWORD)"

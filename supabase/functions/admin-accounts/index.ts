@@ -1,10 +1,15 @@
 /**
  * 帳號管理 Edge Function(admin-account-management spec)。
  * 先驗證呼叫者 JWT 對應 profiles.role = super_admin,才以 service_role
- * 建立/刪除 auth.users 與對應 profiles;service_role 只存在於此執行環境
+ * 邀請/刪除 auth.users 與對應 profiles;service_role 只存在於此執行環境
  * (SUPABASE_SERVICE_ROLE_KEY 由 Supabase 平台注入,不進前端/版控)。
+ *
+ * 邀請信的 redirectTo 必須已列入 Supabase Auth 的 Redirect URLs,
+ * 否則 Auth 會拒絕寄信。預設導向正式後台的設定密碼頁。
  */
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+
+const DEFAULT_INVITE_REDIRECT = 'https://huayuan-admin-delta.vercel.app/set-password'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +22,32 @@ function json(status: number, body: unknown): Response {
     status,
     headers: { ...CORS, 'Content-Type': 'application/json' },
   })
+}
+
+function isAlreadyRegistered(message: string | undefined): boolean {
+  return /already (?:been )?registered|already exists/i.test(message ?? '')
+}
+
+function inviteFailureMessage(message: string | undefined): string {
+  const text = message ?? ''
+  if (/redirect/i.test(text)) return '邀請連結的導向網址尚未加入 Supabase 允許清單'
+  if (/rate limit/i.test(text)) return '寄信過於頻繁，請稍後再試'
+  return '邀請信寄出失敗，請稍後再試'
+}
+
+/** 寄信失敗時清掉尚未寫入 profiles 的 auth 使用者,讓主人事可以重寄。 */
+async function deleteOrphanInvite(admin: SupabaseClient, email: string): Promise<void> {
+  const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
+  if (error) return
+  const user = data.users.find((row) => row.email?.toLowerCase() === email.toLowerCase())
+  if (!user) return
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('id')
+    .eq('id', user.id)
+    .maybeSingle()
+  if (profile) return
+  await admin.auth.admin.deleteUser(user.id)
 }
 
 Deno.serve(async (req) => {
@@ -42,7 +73,7 @@ Deno.serve(async (req) => {
     .maybeSingle()
   if (caller?.role !== 'super_admin') return json(403, { error: 'forbidden' })
 
-  let payload: { action?: string; email?: string; password?: string; user_id?: string }
+  let payload: { action?: string; email?: string; user_id?: string }
   try {
     payload = await req.json()
   } catch {
@@ -51,24 +82,28 @@ Deno.serve(async (req) => {
 
   if (payload.action === 'create') {
     const email = String(payload.email ?? '').trim()
-    const password = String(payload.password ?? '')
-    if (!email || password.length < 8) return json(400, { error: 'email 與至少 8 碼密碼為必填' })
-    const { data: created, error } = await admin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json(400, { error: '請填入有效的 Email' })
+    }
+    const redirectTo = Deno.env.get('ADMIN_INVITE_REDIRECT_URL') || DEFAULT_INVITE_REDIRECT
+    const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, {
+      redirectTo,
     })
-    if (error || !created.user) return json(400, { error: error?.message ?? 'create failed' })
+    if (error || !invited.user) {
+      if (isAlreadyRegistered(error?.message)) return json(400, { error: '此 Email 已有帳號' })
+      // 寄信失敗時使用者可能已建立。沒有 profile 的話刪掉,主人事才能重寄。
+      await deleteOrphanInvite(admin, email)
+      return json(400, { error: inviteFailureMessage(error?.message) })
+    }
     // 新副人事不寫入 staff_permissions:沒有列即全部不開放,由主人事在帳號管理設定。
     const { error: profileError } = await admin
       .from('profiles')
-      .insert({ id: created.user.id, email, role: 'admin' })
+      .insert({ id: invited.user.id, email, role: 'admin' })
     if (profileError) {
-      // 回滾,避免留下「有帳號但無 profile(無權限)」的孤兒
-      await admin.auth.admin.deleteUser(created.user.id)
+      await admin.auth.admin.deleteUser(invited.user.id)
       return json(400, { error: profileError.message })
     }
-    return json(200, { user_id: created.user.id })
+    return json(200, { user_id: invited.user.id })
   }
 
   if (payload.action === 'delete') {

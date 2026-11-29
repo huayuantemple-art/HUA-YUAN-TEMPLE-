@@ -1,0 +1,10 @@
+<!--
+  正式專案的邀請信不會因為這個檔案自動更新。
+  請把主旨與本文貼到 Supabase Dashboard → Authentication → Email Templates → Invite user。
+  必須保留 {{ .ConfirmationURL }}，否則收件者沒有設定密碼的連結。
+-->
+<h2>華圓覺苑管理後台</h2>
+<p>主人事邀請你擔任副人事。請按下面的連結，為這個 Email 設定自己的密碼。</p>
+<p><a href="{{ .ConfirmationURL }}">設定密碼</a></p>
+<p>設定完成後，請用這個 Email 與剛設定的密碼登入管理後台。</p>
+<p>如果這封信不是你預期的，可以直接忽略。</p>

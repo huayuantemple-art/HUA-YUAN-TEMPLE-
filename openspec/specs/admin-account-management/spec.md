@@ -22,9 +22,9 @@
 
 建立/刪除 Supabase Auth 帳號 SHALL 透過持有 `service_role` 的 Supabase Edge Function 執行;該函式 MUST 先驗證呼叫者為 `super_admin` 才執行操作。前端 MUST NOT 直接持有或使用 `service_role`。
 
-#### Scenario: super_admin 建立子帳號
-- **WHEN** `super_admin` 於介面新增一個子帳號(email + 初始密碼/邀請)
-- **THEN** Edge Function 驗證其身分後,以 `service_role` 建立 `auth.users` 與對應 `profiles`(role=`admin`)
+#### Scenario: super_admin 邀請子帳號
+- **WHEN** `super_admin` 於介面只填 Email 邀請一個副人事
+- **THEN** Edge Function 驗證其身分後,以 `service_role` 寄出邀請信,並建立 `auth.users` 與對應 `profiles`(role=`admin`);主人事不設定初始密碼。對方從信件連結自行設定密碼後,才能用該 Email 與密碼登入後台。
 
 #### Scenario: 非 super_admin 呼叫 Edge Function 被拒絕
 - **WHEN** 非 `super_admin`(或匿名)直接呼叫帳號管理 Edge Function

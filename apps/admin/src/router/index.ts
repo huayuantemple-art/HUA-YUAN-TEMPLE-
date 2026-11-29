@@ -10,6 +10,12 @@ export const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     {
+      path: '/set-password',
+      name: 'set-password',
+      component: () => import('../views/SetPasswordView.vue'),
+      meta: { public: true, stayWhenAuthed: true },
+    },
+    {
       path: '/',
       component: AdminLayout,
       children: [
@@ -105,7 +111,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.init()
   if (to.meta.public) {
-    if (!auth.isAuthed) return true
+    if (!auth.isAuthed || to.meta.stayWhenAuthed) return true
     return { name: auth.firstAllowedRoute() ?? 'no-access' }
   }
   if (!auth.isAuthed) return '/login'

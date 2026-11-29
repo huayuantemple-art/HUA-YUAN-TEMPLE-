@@ -51,10 +51,11 @@ async function fetchProfiles() {
 
 onMounted(fetchProfiles)
 
-const form = reactive({ email: '', password: '' })
+const form = reactive({ email: '' })
+const inviting = ref(false)
 
 function openNew() {
-  Object.assign(form, { email: '', password: '' })
+  form.email = ''
   openDrawer()
 }
 
@@ -75,20 +76,24 @@ async function invokeAccounts(body: Record<string, string>): Promise<void> {
 
 async function save() {
   const email = form.email.trim()
-  if (!email || form.password.length < 8) {
-    toast('請填入 Email 與至少 8 碼密碼', true)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    toast('請填入有效的 Email', true)
     return
   }
+  if (inviting.value) return
+  inviting.value = true
   try {
-    await invokeAccounts({ action: 'create', email, password: form.password })
+    await invokeAccounts({ action: 'create', email })
   } catch (error) {
-    toast('建立失敗：' + (error as Error).message, true)
+    toast('邀請失敗：' + (error as Error).message, true)
     return
+  } finally {
+    inviting.value = false
   }
-  toast('帳號已建立，請設定功能權限')
+  toast('已寄出邀請信，請設定功能權限')
   closeDrawer()
   await fetchProfiles()
-  const created = profiles.value.find((row) => row.email === email)
+  const created = profiles.value.find((row) => row.email.toLowerCase() === email.toLowerCase())
   if (created) await openPerms(created)
 }
 
@@ -221,9 +226,10 @@ const columns: DataTableColumns<Profile> = [
   <div>
     <div class="row-between">
       <div class="text-muted text-sm">
-        主人事可使用全部功能。新增的副人事預設不開放任何功能，請按「權限」逐項設定。
+        主人事可使用全部功能。新增副人事只填
+        Email，系統會寄信讓對方自行設定密碼。新帳號預設不開放任何功能，請按「權限」逐項設定。
       </div>
-      <button class="btn btn-dark" @click="openNew">＋ 新增帳號</button>
+      <button class="btn btn-dark" @click="openNew">＋ 邀請副人事</button>
     </div>
 
     <AdminDataTable
@@ -234,17 +240,16 @@ const columns: DataTableColumns<Profile> = [
       empty-text="尚無帳號"
     />
 
-    <AppDrawer title="新增帳號" :visible="visible" :open="open" @close="closeDrawer">
+    <AppDrawer title="邀請副人事" :visible="visible" :open="open" @close="closeDrawer">
       <div class="fr">
         <label class="lbl">Email</label>
-        <input v-model="form.email" class="inp" type="email" placeholder="admin@example.com" />
+        <input v-model="form.email" class="inp" type="email" placeholder="deputy@example.com" />
       </div>
-      <div class="fr">
-        <label class="lbl">初始密碼（至少 8 碼）</label>
-        <input v-model="form.password" class="inp" type="password" placeholder="請設定初始密碼" />
-      </div>
+      <p class="text-muted" style="font-size: 13px; line-height: 1.8">
+        不會在這裡設定密碼。對方會收到邀請信，自己設定密碼後，就能用這個 Email 登入後台。
+      </p>
       <template #save>
-        <button class="btn btn-gold" @click="save">建立帳號</button>
+        <button class="btn btn-gold" :disabled="inviting" @click="save">寄出邀請</button>
       </template>
     </AppDrawer>
 
