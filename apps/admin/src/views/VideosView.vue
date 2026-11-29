@@ -3,13 +3,16 @@ import { reactive, ref } from 'vue'
 import { useDialog } from 'naive-ui'
 import type { Video, VideoStatus } from '@huayuan/shared'
 import AppDrawer from '../components/AppDrawer.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
 import { useDrawer } from '../composables/useDrawer'
+import { useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { badgeClass } from '../lib/badge'
 import { toast } from '../lib/toast'
 import { useDataStore } from '../stores/data'
 
 const data = useDataStore()
+const canWrite = useCanWrite('videos')
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
 const dialog = useDialog()
 
@@ -27,6 +30,7 @@ function openNew() {
 }
 
 async function save() {
+  if (!canWrite.value) return
   const p = {
     title: form.title.trim() || '（未命名影片）',
     youtube_url: form.youtube_url.trim(),
@@ -45,6 +49,7 @@ async function save() {
 
 /** 同舊站 patchVid():列表內欄位 onchange 即時單欄更新 */
 async function patch(id: number, field: 'title' | 'youtube_url' | 'status', value: string) {
+  if (!canWrite.value) return
   try {
     await api.videos.update(id, { [field]: value })
   } catch (error) {
@@ -79,6 +84,7 @@ function del(video: Video) {
 }
 
 async function removeVideo(id: number) {
+  if (!canWrite.value) return
   try {
     await api.videos.remove(id)
   } catch (error) {
@@ -92,9 +98,10 @@ async function removeVideo(id: number) {
 
 <template>
   <div>
+    <ReadOnlyBanner :show="!canWrite" />
     <div class="row-between">
       <div class="text-muted" style="font-size: 14px">貼上 YouTube 連結即可在前台影音專區播放</div>
-      <button class="btn btn-dark" @click="openNew">＋ 新增影片</button>
+      <button v-if="canWrite" class="btn btn-dark" @click="openNew">＋ 新增影片</button>
     </div>
 
     <div v-if="data.loaded && !data.videos.length" class="card card-pad empty">
@@ -124,6 +131,7 @@ async function removeVideo(id: number) {
             class="inp"
             :value="v.title"
             style="margin-bottom: 10px"
+            :disabled="!canWrite"
             @change="patch(v.id, 'title', inputValue($event))"
           />
           <label class="lbl mb-2">YouTube 連結</label>
@@ -131,6 +139,7 @@ async function removeVideo(id: number) {
             class="inp"
             :value="v.youtube_url || ''"
             placeholder="https://youtu.be/…"
+            :disabled="!canWrite"
             @change="patch(v.id, 'youtube_url', inputValue($event))"
           />
         </div>
@@ -147,12 +156,13 @@ async function removeVideo(id: number) {
           <select
             class="inp btn-sm"
             style="width: auto"
+            :disabled="!canWrite"
             @change="patch(v.id, 'status', inputValue($event))"
           >
             <option :selected="v.status === '已發布'">已發布</option>
             <option :selected="v.status === '草稿'">草稿</option>
           </select>
-          <button class="btn-del" @click="del(v)">刪除</button>
+          <button v-if="canWrite" class="btn-del" @click="del(v)">刪除</button>
         </div>
       </div>
     </div>
@@ -174,7 +184,7 @@ async function removeVideo(id: number) {
         </select>
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="save">儲存影片</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="save">儲存影片</button>
       </template>
     </AppDrawer>
   </div>

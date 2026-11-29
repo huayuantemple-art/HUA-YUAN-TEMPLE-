@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ADMIN_FEATURES, type AdminFeatureKey } from '@huayuan/shared'
 import { SITE_URL } from '../lib/site'
 import { useAuthStore } from '../stores/auth'
 import { useDataStore } from '../stores/data'
@@ -11,22 +12,26 @@ const router = useRouter()
 const auth = useAuthStore()
 const data = useDataStore()
 
-const NAV_CONTENT = [
-  { name: 'dashboard', icon: '▦', label: '總覽' },
-  { name: 'announcements', icon: '✦', label: '最新公告' },
-  { name: 'courses', icon: '✎', label: '課程管理' },
-  { name: 'registrations', icon: '✓', label: '報名資料' },
-  { name: 'questions', icon: '?', label: '問題提問' },
-  { name: 'videos', icon: '▷', label: '法師說法' },
-  { name: 'documents', icon: '▤', label: '佛法文檔' },
-  { name: 'sutras', icon: '經', label: '經文管理' },
-] as const
+const NAV_ICONS: Record<AdminFeatureKey, string> = {
+  dashboard: '▦',
+  announcements: '✦',
+  courses: '✎',
+  registrations: '✓',
+  questions: '?',
+  videos: '▷',
+  documents: '▤',
+  sutras: '經',
+  'site-copy': '✎',
+  about: '⌂',
+  contact: '⌖',
+}
 
-const NAV_SETTINGS = [
-  { name: 'site-copy', icon: '✎', label: '網站文案' },
-  { name: 'about', icon: '⌂', label: '關於我們' },
-  { name: 'contact', icon: '⌖', label: '聯絡與交通' },
-] as const
+const contentNav = computed(() =>
+  ADMIN_FEATURES.filter((feature) => feature.group === 'content' && auth.canRead(feature.key)),
+)
+const settingsNav = computed(() =>
+  ADMIN_FEATURES.filter((feature) => feature.group === 'settings' && auth.canRead(feature.key)),
+)
 
 const pageTitle = computed(() => (route.meta.title as string) ?? '')
 
@@ -80,29 +85,33 @@ async function doLogout() {
         </div>
       </div>
       <nav class="s-nav">
-        <div class="nav-group">內容管理</div>
-        <div
-          v-for="item in NAV_CONTENT"
-          :key="item.name"
-          class="nav-item"
-          :class="{ active: route.name === item.name }"
-          @click="go(item.name)"
-        >
-          <span class="nav-icon">{{ item.icon }}</span>
-          {{ item.label }}
-        </div>
-        <div class="nav-group" style="margin-top: 8px">網站設定</div>
-        <div
-          v-for="item in NAV_SETTINGS"
-          :key="item.name"
-          class="nav-item"
-          :class="{ active: route.name === item.name }"
-          @click="go(item.name)"
-        >
-          <span class="nav-icon">{{ item.icon }}</span>
-          {{ item.label }}
-        </div>
-        <!-- 帳號管理僅 super_admin 可見(admin-account-management spec) -->
+        <template v-if="contentNav.length">
+          <div class="nav-group">內容管理</div>
+          <div
+            v-for="item in contentNav"
+            :key="item.key"
+            class="nav-item"
+            :class="{ active: route.name === item.key }"
+            @click="go(item.key)"
+          >
+            <span class="nav-icon">{{ NAV_ICONS[item.key] }}</span>
+            {{ item.label }}
+          </div>
+        </template>
+        <template v-if="settingsNav.length">
+          <div class="nav-group" style="margin-top: 8px">網站設定</div>
+          <div
+            v-for="item in settingsNav"
+            :key="item.key"
+            class="nav-item"
+            :class="{ active: route.name === item.key }"
+            @click="go(item.key)"
+          >
+            <span class="nav-icon">{{ NAV_ICONS[item.key] }}</span>
+            {{ item.label }}
+          </div>
+        </template>
+        <!-- 帳號管理僅主人事(super_admin)可見,不可指派給副人事 -->
         <template v-if="auth.isSuperAdmin">
           <div class="nav-group" style="margin-top: 8px">系統</div>
           <div

@@ -1,7 +1,15 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { Session } from '@supabase/supabase-js'
-import type { Profile } from '@huayuan/shared'
+import {
+  ADMIN_FEATURES,
+  canReadFeature,
+  canWriteFeature,
+  isFeatureAccess,
+  type AdminFeatureKey,
+  type FeatureGrant,
+  type Profile,
+} from '@huayuan/shared'
 import { supabase } from '../lib/supabase'
 
 /**
@@ -11,25 +19,72 @@ import { supabase } from '../lib/supabase'
 export const useAuthStore = defineStore('auth', () => {
   const session = ref<Session | null>(null)
   const profile = ref<Profile | null>(null)
+  const grants = ref<FeatureGrant[]>([])
   const loginError = ref('')
   let initPromise: Promise<void> | null = null
 
   const isAuthed = computed(() => session.value !== null && profile.value !== null)
   const isSuperAdmin = computed(() => profile.value?.role === 'super_admin')
 
+  function canRead(feature: AdminFeatureKey): boolean {
+    return canReadFeature(profile.value?.role, grants.value, feature)
+  }
+
+  function canWrite(feature: AdminFeatureKey): boolean {
+    return canWriteFeature(profile.value?.role, grants.value, feature)
+  }
+
+  /** 側欄順序中第一個可進入的功能;皆不開放時為 null */
+  function firstAllowedRoute(): AdminFeatureKey | null {
+    if (!isAuthed.value) return null
+    return ADMIN_FEATURES.find((feature) => canRead(feature.key))?.key ?? null
+  }
+
+  async function loadGrants(): Promise<void> {
+    if (profile.value?.role !== 'admin') {
+      grants.value = []
+      return
+    }
+    const { data, error } = await supabase
+      .from('staff_permissions')
+      .select('feature, access')
+      .eq('profile_id', profile.value.id)
+    if (error) {
+      // 權限表尚未建立(migration 還沒套用)時維持舊行為:副人事仍可使用全部功能。
+      // 表已存在後,沒有列才是不開放;其他錯誤則收斂為不開放。
+      const message = error.message ?? ''
+      const missingTable =
+        error.code === 'PGRST205' || error.code === '42P01' || message.includes('staff_permissions')
+      if (missingTable) {
+        grants.value = ADMIN_FEATURES.map((feature) => ({ feature: feature.key, access: 'edit' }))
+        return
+      }
+      console.error('load staff permissions failed', error)
+      grants.value = []
+      return
+    }
+    grants.value = ((data as { feature: string; access: string }[] | null) ?? []).flatMap((row) =>
+      isFeatureAccess(row.access) ? [{ feature: row.feature, access: row.access }] : [],
+    )
+  }
+
   async function loadProfile(): Promise<void> {
     const uid = session.value?.user.id
     if (!uid) {
       profile.value = null
+      grants.value = []
       return
     }
     const { data } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle()
     profile.value = (data as Profile | null) ?? null
+    await loadGrants()
   }
 
   async function rejectWithoutProfile(): Promise<void> {
     await supabase.auth.signOut()
     session.value = null
+    profile.value = null
+    grants.value = []
     loginError.value = '此帳號無後台權限。'
   }
 
@@ -44,7 +99,10 @@ export const useAuthStore = defineStore('auth', () => {
       }
       supabase.auth.onAuthStateChange((event, s) => {
         session.value = s
-        if (event === 'SIGNED_OUT') profile.value = null
+        if (event === 'SIGNED_OUT') {
+          profile.value = null
+          grants.value = []
+        }
       })
     })()
     return initPromise
@@ -71,7 +129,21 @@ export const useAuthStore = defineStore('auth', () => {
     await supabase.auth.signOut()
     session.value = null
     profile.value = null
+    grants.value = []
   }
 
-  return { session, profile, loginError, isAuthed, isSuperAdmin, init, login, logout }
+  return {
+    session,
+    profile,
+    grants,
+    loginError,
+    isAuthed,
+    isSuperAdmin,
+    canRead,
+    canWrite,
+    firstAllowedRoute,
+    init,
+    login,
+    logout,
+  }
 })

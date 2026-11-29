@@ -2,6 +2,8 @@
 import { onMounted, reactive, ref } from 'vue'
 import { resolveMapEmbedSrc } from '@huayuan/shared'
 import defaultContactIconUrl from '../assets/huayuan-logo.png'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
+import { useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { uploadSiteImage } from '../lib/imageUpload'
 import { toast } from '../lib/toast'
@@ -15,6 +17,7 @@ function isSchemaCacheMiss(error: unknown) {
   )
 }
 
+const canWrite = useCanWrite('contact')
 const form = reactive({
   venue_name: '',
   address: '',
@@ -60,6 +63,7 @@ function normalizeMapInput(input: string): string | null {
 }
 
 async function uploadIcon(event: Event, slot: 1 | 2) {
+  if (!canWrite.value) return
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -79,11 +83,13 @@ async function uploadIcon(event: Event, slot: 1 | 2) {
 }
 
 function clearIcon(slot: 1 | 2) {
+  if (!canWrite.value) return
   if (slot === 1) form.icon_url = ''
   else form.icon_url2 = ''
 }
 
 async function save() {
+  if (!canWrite.value) return
   const map = normalizeMapInput(form.map_embed)
   const map2 = normalizeMapInput(form.map_embed2)
   if (map === null || map2 === null) {
@@ -122,111 +128,114 @@ async function save() {
 
 <template>
   <div style="max-width: 720px">
-    <div class="card card-pad mb-2">
-      <div class="sec-title mb-3">聯絡資訊一</div>
-      <div class="fg g2">
-        <div>
-          <label class="lbl">道場名稱</label>
-          <input v-model="form.venue_name" class="inp" />
+    <ReadOnlyBanner :show="!canWrite" />
+    <fieldset class="perm-fieldset" :disabled="!canWrite">
+      <div class="card card-pad mb-2">
+        <div class="sec-title mb-3">聯絡資訊一</div>
+        <div class="fg g2">
+          <div>
+            <label class="lbl">道場名稱</label>
+            <input v-model="form.venue_name" class="inp" />
+          </div>
+          <div>
+            <label class="lbl">道場地址</label>
+            <input v-model="form.address" class="inp" />
+          </div>
+          <div>
+            <label class="lbl">聯絡電話</label>
+            <input v-model="form.phone" class="inp" />
+          </div>
         </div>
-        <div>
-          <label class="lbl">道場地址</label>
-          <input v-model="form.address" class="inp" />
-        </div>
-        <div>
-          <label class="lbl">聯絡電話</label>
-          <input v-model="form.phone" class="inp" />
-        </div>
-      </div>
-      <div class="fr">
-        <label class="lbl">道場 icon</label>
-        <div class="image-field">
-          <img
-            class="image-thumb image-thumb-icon"
-            :src="form.icon_url || defaultContactIconUrl"
-            alt=""
-          />
-          <div class="image-actions">
-            <input type="file" class="inp" accept="image/*" @change="uploadIcon($event, 1)" />
-            <button class="btn btn-outline btn-sm" type="button" @click="clearIcon(1)">
-              清除回預設 logo
-            </button>
-            <div class="text-muted" style="font-size: 12px">
-              {{ uploadingIcon === 1 ? '上傳中…' : '自動壓縮為長邊 256px' }}
+        <div class="fr">
+          <label class="lbl">道場 icon</label>
+          <div class="image-field">
+            <img
+              class="image-thumb image-thumb-icon"
+              :src="form.icon_url || defaultContactIconUrl"
+              alt=""
+            />
+            <div v-if="canWrite" class="image-actions">
+              <input type="file" class="inp" accept="image/*" @change="uploadIcon($event, 1)" />
+              <button class="btn btn-outline btn-sm" type="button" @click="clearIcon(1)">
+                清除回預設 logo
+              </button>
+              <div class="text-muted" style="font-size: 12px">
+                {{ uploadingIcon === 1 ? '上傳中…' : '自動壓縮為長邊 256px' }}
+              </div>
             </div>
           </div>
         </div>
+        <div class="fr">
+          <label class="lbl">交通方式</label>
+          <textarea v-model="form.transport" class="inp" rows="3"></textarea>
+        </div>
+        <div class="fr">
+          <label class="lbl">Google 地圖嵌入網址</label>
+          <textarea
+            v-model="form.map_embed"
+            class="inp"
+            rows="3"
+            placeholder="https://www.google.com/maps/embed?..."
+            style="font-family: monospace; font-size: 12px"
+          ></textarea>
+        </div>
+        <p class="text-muted mb-2" style="font-size: 13px">
+          貼上 Google Maps「嵌入地圖」的網址（iframe 的 src；貼上完整 iframe 亦會自動取出網址）
+        </p>
       </div>
-      <div class="fr">
-        <label class="lbl">交通方式</label>
-        <textarea v-model="form.transport" class="inp" rows="3"></textarea>
-      </div>
-      <div class="fr">
-        <label class="lbl">Google 地圖嵌入網址</label>
-        <textarea
-          v-model="form.map_embed"
-          class="inp"
-          rows="3"
-          placeholder="https://www.google.com/maps/embed?..."
-          style="font-family: monospace; font-size: 12px"
-        ></textarea>
-      </div>
-      <p class="text-muted mb-2" style="font-size: 13px">
-        貼上 Google Maps「嵌入地圖」的網址（iframe 的 src；貼上完整 iframe 亦會自動取出網址）
-      </p>
-    </div>
 
-    <div class="card card-pad mb-2">
-      <div class="sec-title mb-3">聯絡資訊二</div>
-      <div class="fg g2">
-        <div>
-          <label class="lbl">道場名稱</label>
-          <input v-model="form.venue_name2" class="inp" />
+      <div class="card card-pad mb-2">
+        <div class="sec-title mb-3">聯絡資訊二</div>
+        <div class="fg g2">
+          <div>
+            <label class="lbl">道場名稱</label>
+            <input v-model="form.venue_name2" class="inp" />
+          </div>
+          <div>
+            <label class="lbl">道場地址</label>
+            <input v-model="form.address2" class="inp" />
+          </div>
+          <div>
+            <label class="lbl">聯絡電話</label>
+            <input v-model="form.phone2" class="inp" />
+          </div>
         </div>
-        <div>
-          <label class="lbl">道場地址</label>
-          <input v-model="form.address2" class="inp" />
-        </div>
-        <div>
-          <label class="lbl">聯絡電話</label>
-          <input v-model="form.phone2" class="inp" />
-        </div>
-      </div>
-      <div class="fr">
-        <label class="lbl">道場 icon</label>
-        <div class="image-field">
-          <img
-            class="image-thumb image-thumb-icon"
-            :src="form.icon_url2 || defaultContactIconUrl"
-            alt=""
-          />
-          <div class="image-actions">
-            <input type="file" class="inp" accept="image/*" @change="uploadIcon($event, 2)" />
-            <button class="btn btn-outline btn-sm" type="button" @click="clearIcon(2)">
-              清除回預設 logo
-            </button>
-            <div class="text-muted" style="font-size: 12px">
-              {{ uploadingIcon === 2 ? '上傳中…' : '自動壓縮為長邊 256px' }}
+        <div class="fr">
+          <label class="lbl">道場 icon</label>
+          <div class="image-field">
+            <img
+              class="image-thumb image-thumb-icon"
+              :src="form.icon_url2 || defaultContactIconUrl"
+              alt=""
+            />
+            <div v-if="canWrite" class="image-actions">
+              <input type="file" class="inp" accept="image/*" @change="uploadIcon($event, 2)" />
+              <button class="btn btn-outline btn-sm" type="button" @click="clearIcon(2)">
+                清除回預設 logo
+              </button>
+              <div class="text-muted" style="font-size: 12px">
+                {{ uploadingIcon === 2 ? '上傳中…' : '自動壓縮為長邊 256px' }}
+              </div>
             </div>
           </div>
         </div>
+        <div class="fr">
+          <label class="lbl">交通方式</label>
+          <textarea v-model="form.transport2" class="inp" rows="3"></textarea>
+        </div>
+        <div class="fr">
+          <label class="lbl">Google 地圖嵌入網址</label>
+          <textarea
+            v-model="form.map_embed2"
+            class="inp"
+            rows="3"
+            placeholder="https://www.google.com/maps/embed?..."
+            style="font-family: monospace; font-size: 12px"
+          ></textarea>
+        </div>
       </div>
-      <div class="fr">
-        <label class="lbl">交通方式</label>
-        <textarea v-model="form.transport2" class="inp" rows="3"></textarea>
-      </div>
-      <div class="fr">
-        <label class="lbl">Google 地圖嵌入網址</label>
-        <textarea
-          v-model="form.map_embed2"
-          class="inp"
-          rows="3"
-          placeholder="https://www.google.com/maps/embed?..."
-          style="font-family: monospace; font-size: 12px"
-        ></textarea>
-      </div>
-    </div>
 
-    <button class="btn btn-gold" @click="save">儲存變更</button>
+      <button v-if="canWrite" class="btn btn-gold" @click="save">儲存變更</button>
+    </fieldset>
   </div>
 </template>

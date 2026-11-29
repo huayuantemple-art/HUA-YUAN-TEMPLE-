@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { useDialog, type DataTableColumns } from 'naive-ui'
 import type { Course, CourseStatus } from '@huayuan/shared'
 import AdminDataTable from '../components/AdminDataTable.vue'
 import AppDrawer from '../components/AppDrawer.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
 import { useDrawer } from '../composables/useDrawer'
+import { columnsForAccess, useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { badgeClass } from '../lib/badge'
 import { toast } from '../lib/toast'
@@ -13,6 +15,7 @@ import { useUiStore } from '../stores/ui'
 
 const data = useDataStore()
 const ui = useUiStore()
+const canWrite = useCanWrite('courses')
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
 const dialog = useDialog()
 
@@ -53,6 +56,7 @@ function openEdit(c: Course) {
 }
 
 async function save() {
+  if (!canWrite.value) return
   const p = {
     name: form.name.trim() || '（未命名課程）',
     schedule: form.schedule.trim(),
@@ -88,6 +92,7 @@ function del(course: Course) {
 }
 
 async function removeCourse(id: number) {
+  if (!canWrite.value) return
   try {
     await api.courses.remove(id)
   } catch (error) {
@@ -145,20 +150,23 @@ const columns: DataTableColumns<Course> = [
   },
 ]
 
+const tableColumns = computed(() => columnsForAccess(columns, canWrite.value))
+
 onMounted(() => {
-  if (ui.consumeDrawer('courses')) setTimeout(openNew, 100)
+  if (ui.consumeDrawer('courses') && canWrite.value) setTimeout(openNew, 100)
 })
 </script>
 
 <template>
   <div>
+    <ReadOnlyBanner :show="!canWrite" />
     <div class="row-between">
       <div class="text-muted text-sm">管理顯示於前台與報名頁的課程</div>
-      <button class="btn btn-dark" @click="openNew">＋ 新增課程</button>
+      <button v-if="canWrite" class="btn btn-dark" @click="openNew">＋ 新增課程</button>
     </div>
 
     <AdminDataTable
-      :columns="columns"
+      :columns="tableColumns"
       :data="data.courses"
       :loading="!data.loaded"
       item-label="課程"
@@ -199,7 +207,7 @@ onMounted(() => {
         </select>
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="save">儲存課程</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="save">儲存課程</button>
       </template>
     </AppDrawer>
   </div>

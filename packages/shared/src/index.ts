@@ -10,7 +10,11 @@ export {
 } from './api/http'
 export { createApi, type Api, type ApiOptions } from './api/repositories'
 export { escapeHtml, resolveMapEmbedSrc, MAP_EMBED_WHITELIST } from './sanitize'
-export { parseAnnouncementDate, sortAnnouncementsByDate, type AnnouncementDateParts } from './announcementDate'
+export {
+  parseAnnouncementDate,
+  sortAnnouncementsByDate,
+  type AnnouncementDateParts,
+} from './announcementDate'
 export {
   SITE_COPY,
   SITE_COPY_GROUPS,
@@ -28,3 +32,16 @@ export {
   PDF_BUCKET,
   IMAGE_BUCKET,
 } from './storage'
+export {
+  ADMIN_FEATURES,
+  FEATURE_ACCESS_OPTIONS,
+  canReadFeature,
+  canWriteFeature,
+  isAdminFeatureKey,
+  isFeatureAccess,
+  resolveFeatureAccess,
+  type AdminFeatureGroup,
+  type AdminFeatureKey,
+  type FeatureAccess,
+  type FeatureGrant,
+} from './staffAccess'

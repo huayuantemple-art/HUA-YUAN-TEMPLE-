@@ -4,7 +4,9 @@ import { NDatePicker, useDialog, type DataTableColumns } from 'naive-ui'
 import type { Announcement, AnnouncementStatus } from '@huayuan/shared'
 import AdminDataTable from '../components/AdminDataTable.vue'
 import AppDrawer from '../components/AppDrawer.vue'
+import ReadOnlyBanner from '../components/ReadOnlyBanner.vue'
 import { useDrawer } from '../composables/useDrawer'
+import { columnsForAccess, useCanWrite } from '../lib/access'
 import { api } from '../lib/api'
 import { badgeClass } from '../lib/badge'
 import { toast } from '../lib/toast'
@@ -13,6 +15,7 @@ import { useUiStore } from '../stores/ui'
 
 const data = useDataStore()
 const ui = useUiStore()
+const canWrite = useCanWrite('announcements')
 const { visible, open, openDrawer, closeDrawer } = useDrawer()
 const dialog = useDialog()
 
@@ -27,6 +30,7 @@ function openMarquee() {
 }
 
 async function saveMarquee() {
+  if (!canWrite.value) return
   try {
     await api.siteContent.upsert('news_marquee', marqueeValue.value.trim())
   } catch (error) {
@@ -79,6 +83,7 @@ function openEdit(n: Announcement) {
 }
 
 async function save() {
+  if (!canWrite.value) return
   const p = {
     title: form.title.trim() || '（未命名）',
     tag: form.tag,
@@ -114,6 +119,7 @@ function del(row: Announcement) {
 }
 
 async function removeAnnouncement(id: number) {
+  if (!canWrite.value) return
   try {
     await api.announcements.remove(id)
   } catch (error) {
@@ -171,13 +177,16 @@ const columns: DataTableColumns<Announcement> = [
   },
 ]
 
+const tableColumns = computed(() => columnsForAccess(columns, canWrite.value))
+
 onMounted(() => {
-  if (ui.consumeDrawer('announcements')) setTimeout(openNew, 100)
+  if (ui.consumeDrawer('announcements') && canWrite.value) setTimeout(openNew, 100)
 })
 </script>
 
 <template>
   <div>
+    <ReadOnlyBanner :show="!canWrite" />
     <div class="row-between">
       <div class="flex gap-[10px]">
         <input v-model="search" class="inp w-[220px]" placeholder="搜尋標題…" />
@@ -188,13 +197,13 @@ onMounted(() => {
           <option>公告</option>
         </select>
       </div>
-      <div class="flex gap-[10px]">
+      <div v-if="canWrite" class="flex gap-[10px]">
         <button class="btn btn-outline" @click="openMarquee">跑馬燈設定</button>
         <button class="btn btn-dark" @click="openNew">＋ 新增公告</button>
       </div>
     </div>
     <AdminDataTable
-      :columns="columns"
+      :columns="tableColumns"
       :data="list"
       :loading="!data.loaded"
       :reset-key="`${search}:${filter}`"
@@ -246,7 +255,7 @@ onMounted(() => {
         </select>
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="save">儲存公告</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="save">儲存公告</button>
       </template>
     </AppDrawer>
 
@@ -270,7 +279,7 @@ onMounted(() => {
         &gt; 最新公告」的跑馬燈內容為同一設定。
       </div>
       <template #save>
-        <button class="btn btn-gold" @click="saveMarquee">儲存跑馬燈</button>
+        <button v-if="canWrite" class="btn btn-gold" @click="saveMarquee">儲存跑馬燈</button>
       </template>
     </AppDrawer>
   </div>

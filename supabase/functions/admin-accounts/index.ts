@@ -59,6 +59,7 @@ Deno.serve(async (req) => {
       email_confirm: true,
     })
     if (error || !created.user) return json(400, { error: error?.message ?? 'create failed' })
+    // 新副人事不寫入 staff_permissions:沒有列即全部不開放,由主人事在帳號管理設定。
     const { error: profileError } = await admin
       .from('profiles')
       .insert({ id: created.user.id, email, role: 'admin' })
