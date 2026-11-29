@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { h, onMounted, reactive, ref } from 'vue'
 import { useDialog, type DataTableColumns } from 'naive-ui'
 import {
   ADMIN_FEATURES,
-  FEATURE_ACCESS_OPTIONS,
   isAdminFeatureKey,
   isFeatureAccess,
+  parseInviteGrants,
   type AdminFeatureKey,
   type FeatureAccess,
+  type InviteGrant,
   type Profile,
 } from '@huayuan/shared'
 import AdminDataTable from '../components/AdminDataTable.vue'
 import AppDrawer from '../components/AppDrawer.vue'
+import FeatureAccessFields from '../components/FeatureAccessFields.vue'
 import { useDrawer } from '../composables/useDrawer'
 import { supabase } from '../lib/supabase'
 import { toast } from '../lib/toast'
@@ -32,12 +34,7 @@ function blankAccess(): Record<AdminFeatureKey, FeatureAccess> {
 const permTarget = ref<Profile | null>(null)
 const permDraft = reactive(blankAccess())
 const permSaving = ref(false)
-const contentFeatures = computed(() =>
-  ADMIN_FEATURES.filter((feature) => feature.group === 'content'),
-)
-const settingsFeatures = computed(() =>
-  ADMIN_FEATURES.filter((feature) => feature.group === 'settings'),
-)
+const inviteDraft = reactive(blankAccess())
 
 const profiles = ref<Profile[]>([])
 const loading = ref(true)
@@ -56,12 +53,28 @@ const inviting = ref(false)
 
 function openNew() {
   form.email = ''
+  Object.assign(inviteDraft, blankAccess())
   openDrawer()
 }
 
+function setInviteAccess(feature: AdminFeatureKey, access: FeatureAccess) {
+  inviteDraft[feature] = access
+}
+
+function setPermAccess(feature: AdminFeatureKey, access: FeatureAccess) {
+  permDraft[feature] = access
+}
+
+type AccountsResult = { user_id?: string; grants_saved?: boolean }
+
 /** 建立/刪除一律走 Edge Function(前端不持有 service_role) */
-async function invokeAccounts(body: Record<string, string>): Promise<void> {
-  const { error } = await supabase.functions.invoke('admin-accounts', { body })
+async function invokeAccounts(body: {
+  action: 'create' | 'delete'
+  email?: string
+  user_id?: string
+  grants?: InviteGrant[]
+}): Promise<AccountsResult> {
+  const { data, error } = await supabase.functions.invoke('admin-accounts', { body })
   if (error) {
     let message = error.message
     try {
@@ -72,6 +85,18 @@ async function invokeAccounts(body: Record<string, string>): Promise<void> {
     }
     throw new Error(message)
   }
+  return (data ?? {}) as AccountsResult
+}
+
+async function writeGrants(profileId: string, grants: readonly InviteGrant[]) {
+  return supabase.from('staff_permissions').upsert(
+    grants.map((grant) => ({
+      profile_id: profileId,
+      feature: grant.feature,
+      access: grant.access,
+    })),
+    { onConflict: 'profile_id,feature' },
+  )
 }
 
 async function save() {
@@ -81,20 +106,47 @@ async function save() {
     return
   }
   if (inviting.value) return
+  const parsed = parseInviteGrants(
+    ADMIN_FEATURES.map((feature) => ({
+      feature: feature.key,
+      access: inviteDraft[feature.key],
+    })),
+  )
+  if (!parsed.ok) {
+    toast(parsed.error, true)
+    return
+  }
   inviting.value = true
   try {
-    await invokeAccounts({ action: 'create', email })
+    const result = await invokeAccounts({ action: 'create', email, grants: parsed.grants })
+    // 已部署的新函式會在建立帳號時寫入權限。尚未更新的函式忽略 grants,
+    // 這裡立刻補寫,讓權限在對方設定密碼前就生效。
+    if (result.grants_saved !== true) {
+      let profileId = result.user_id
+      if (!profileId) {
+        await fetchProfiles()
+        profileId = profiles.value.find(
+          (row) => row.email.toLowerCase() === email.toLowerCase(),
+        )?.id
+      }
+      const { error } = profileId
+        ? await writeGrants(profileId, parsed.grants)
+        : { error: { message: 'missing profile' } }
+      if (error) {
+        toast('已寄出邀請信，但權限尚未寫入，請按「權限」再儲存一次。', true)
+        closeDrawer()
+        await fetchProfiles()
+        return
+      }
+    }
+    toast('已寄出邀請信，權限已一併儲存')
+    closeDrawer()
+    await fetchProfiles()
   } catch (error) {
     toast('邀請失敗：' + (error as Error).message, true)
-    return
   } finally {
     inviting.value = false
   }
-  toast('已寄出邀請信，請設定功能權限')
-  closeDrawer()
-  await fetchProfiles()
-  const created = profiles.value.find((row) => row.email.toLowerCase() === email.toLowerCase())
-  if (created) await openPerms(created)
 }
 
 async function openPerms(row: Profile) {
@@ -121,14 +173,13 @@ async function savePerms() {
   if (!permTarget.value || permSaving.value) return
   const profileId = permTarget.value.id
   permSaving.value = true
-  const rows = ADMIN_FEATURES.map((feature) => ({
-    profile_id: profileId,
-    feature: feature.key,
-    access: permDraft[feature.key],
-  }))
-  const { error } = await supabase.from('staff_permissions').upsert(rows, {
-    onConflict: 'profile_id,feature',
-  })
+  const { error } = await writeGrants(
+    profileId,
+    ADMIN_FEATURES.map((feature) => ({
+      feature: feature.key,
+      access: permDraft[feature.key],
+    })),
+  )
   permSaving.value = false
   if (error) {
     toast('儲存權限失敗：' + error.message, true)
@@ -226,8 +277,7 @@ const columns: DataTableColumns<Profile> = [
   <div>
     <div class="row-between">
       <div class="text-muted text-sm">
-        主人事可使用全部功能。新增副人事只填
-        Email，系統會寄信讓對方自行設定密碼。新帳號預設不開放任何功能，請按「權限」逐項設定。
+        主人事可使用全部功能。邀請副人事時先設定各項功能權限，再寄出邀請信，對方自行設定密碼。沒有改過的功能預設不開放；已建立的副人事可再按「權限」調整。
       </div>
       <button class="btn btn-dark" @click="openNew">＋ 邀請副人事</button>
     </div>
@@ -248,8 +298,14 @@ const columns: DataTableColumns<Profile> = [
       <p class="text-muted" style="font-size: 13px; line-height: 1.8">
         不會在這裡設定密碼。對方會收到邀請信，自己設定密碼後，就能用這個 Email 登入後台。
       </p>
+      <p class="text-muted" style="font-size: 13px; line-height: 1.8">
+        每個功能預設不開放。可以使用可以改資料；只能瀏覽可以看、不能改。帳號管理僅主人事可用，不會出現在這裡。
+      </p>
+      <FeatureAccessFields :draft="inviteDraft" :disabled="inviting" @change="setInviteAccess" />
       <template #save>
-        <button class="btn btn-gold" :disabled="inviting" @click="save">寄出邀請</button>
+        <button class="btn btn-gold" :disabled="inviting" @click="save">
+          {{ inviting ? '寄出中…' : '寄出邀請' }}
+        </button>
       </template>
     </AppDrawer>
 
@@ -262,54 +318,7 @@ const columns: DataTableColumns<Profile> = [
       <p class="text-muted mb-2" style="font-size: 13px; line-height: 1.8">
         可以使用可以改資料；只能瀏覽可以看、不能改；不開放不會出現在選單，直接開啟網址也會被拒絕。帳號管理僅主人事可用。
       </p>
-      <div class="sec-title mb-2">內容管理</div>
-      <div
-        v-for="feature in contentFeatures"
-        :key="feature.key"
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 8px 0;
-          border-bottom: 1px solid #f0ece3;
-        "
-      >
-        <span style="font-size: 14px">{{ feature.label }}</span>
-        <select v-model="permDraft[feature.key]" class="inp" style="width: 132px">
-          <option
-            v-for="option in FEATURE_ACCESS_OPTIONS"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </option>
-        </select>
-      </div>
-      <div class="sec-title mb-2" style="margin-top: 18px">網站設定</div>
-      <div
-        v-for="feature in settingsFeatures"
-        :key="feature.key"
-        style="
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          padding: 8px 0;
-          border-bottom: 1px solid #f0ece3;
-        "
-      >
-        <span style="font-size: 14px">{{ feature.label }}</span>
-        <select v-model="permDraft[feature.key]" class="inp" style="width: 132px">
-          <option
-            v-for="option in FEATURE_ACCESS_OPTIONS"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </option>
-        </select>
-      </div>
+      <FeatureAccessFields :draft="permDraft" :disabled="permSaving" @change="setPermAccess" />
       <template #save>
         <button class="btn btn-gold" :disabled="permSaving" @click="savePerms">儲存權限</button>
       </template>

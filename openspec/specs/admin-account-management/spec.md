@@ -23,8 +23,12 @@
 建立/刪除 Supabase Auth 帳號 SHALL 透過持有 `service_role` 的 Supabase Edge Function 執行;該函式 MUST 先驗證呼叫者為 `super_admin` 才執行操作。前端 MUST NOT 直接持有或使用 `service_role`。
 
 #### Scenario: super_admin 邀請子帳號
-- **WHEN** `super_admin` 於介面只填 Email 邀請一個副人事
-- **THEN** Edge Function 驗證其身分後,以 `service_role` 寄出邀請信,並建立 `auth.users` 與對應 `profiles`(role=`admin`);主人事不設定初始密碼。對方從信件連結自行設定密碼後,才能用該 Email 與密碼登入後台。
+- **WHEN** `super_admin` 在邀請視窗填好 Email,並為每個側欄功能選擇可以使用、只能瀏覽或不開放後寄出邀請
+- **THEN** Edge Function 驗證其身分後,以 `service_role` 寄出邀請信,建立 `auth.users` 與對應 `profiles`(role=`admin`),並寫入所選的 `staff_permissions`。主人事不設定初始密碼。對方從信件連結自行設定密碼後,才能用該 Email 與密碼登入後台。未改動的功能為不開放。帳號管理不在可選功能中。
+
+#### Scenario: 邀請當下的權限在對方設定密碼前就生效
+- **WHEN** `super_admin` 寄出邀請,且該副人事尚未設定密碼
+- **THEN** `staff_permissions` 已有這次選擇的授權,對方之後登入即依此權限使用後台
 
 #### Scenario: 非 super_admin 呼叫 Edge Function 被拒絕
 - **WHEN** 非 `super_admin`(或匿名)直接呼叫帳號管理 Edge Function
@@ -36,7 +40,7 @@
 
 ### Requirement: 主人事設定副人事功能權限
 
-帳號管理 SHALL 讓 `super_admin` 為每個 `admin`、每個可指派功能設定 `edit`(可以使用)、`view`(只能瀏覽)或 `none`(不開放)。後台導覽 MUST 只顯示 `view` 或 `edit` 的功能;直接開啟 `none` 的網址 MUST 被拒絕。`view` MUST 能看資料,且 MUST NOT 提供新增、修改、刪除、上傳或儲存。新建立的 `admin` MUST 預設為全部 `none`(不預先建立帳號)。既有 `admin` 在權限表第一次建立時 SHALL 回填為 `edit`,直到主人事改掉。
+帳號管理 SHALL 讓 `super_admin` 為每個 `admin`、每個可指派功能設定 `edit`(可以使用)、`view`(只能瀏覽)或 `none`(不開放)。邀請副人事時 SHALL 在同一視窗先設定這些權限再寄出邀請,並在建立帳號時寫入 `staff_permissions`;之後仍可從該副人事的權限編輯調整。`super_admin` 列不提供權限編輯。可指派功能的分組、名稱與順序 MUST 與後台側欄的內容管理、網站設定一致,且 MUST NOT 包含帳號管理。後台導覽 MUST 只顯示 `view` 或 `edit` 的功能;直接開啟 `none` 的網址 MUST 被拒絕。`view` MUST 能看資料,且 MUST NOT 提供新增、修改、刪除、上傳或儲存。邀請表單的預設值 MUST 為全部 `none`(不預先建立帳號)。既有 `admin` 在權限表第一次建立時 SHALL 回填為 `edit`,直到主人事改掉。
 
 #### Scenario: 主人事把某功能設成只能瀏覽
 - **WHEN** `super_admin` 將某副人事的課程管理設為 `view` 並儲存

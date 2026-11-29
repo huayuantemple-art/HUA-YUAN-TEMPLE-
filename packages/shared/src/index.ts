@@ -39,9 +39,12 @@ export {
   canWriteFeature,
   isAdminFeatureKey,
   isFeatureAccess,
+  parseInviteGrants,
   resolveFeatureAccess,
   type AdminFeatureGroup,
   type AdminFeatureKey,
   type FeatureAccess,
   type FeatureGrant,
+  type InviteGrant,
+  type InviteGrantsResult,
 } from './staffAccess'
