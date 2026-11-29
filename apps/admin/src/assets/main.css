@@ -125,6 +125,12 @@ body {
   margin-top: 10px;
   min-height: 18px;
 }
+.login-note {
+  font-size: 13px;
+  color: var(--gold-light);
+  margin-top: 12px;
+  line-height: 1.7;
+}
 
 /* APP */
 #app {
