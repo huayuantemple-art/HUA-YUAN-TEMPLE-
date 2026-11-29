@@ -3,6 +3,7 @@ import {
   ADMIN_FEATURES,
   canReadFeature,
   canWriteFeature,
+  parseInviteGrants,
   resolveFeatureAccess,
   type FeatureGrant,
 } from '../src/staffAccess'
@@ -70,5 +71,52 @@ describe('canReadFeature / canWriteFeature', () => {
   it('主人事可讀可寫', () => {
     expect(canReadFeature('super_admin', [], 'contact')).toBe(true)
     expect(canWriteFeature('super_admin', [], 'contact')).toBe(true)
+  })
+})
+
+describe('parseInviteGrants', () => {
+  it('沒有帶入時每個功能都是不開放,且順序與選單相同', () => {
+    const parsed = parseInviteGrants(undefined)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.grants).toEqual(
+      ADMIN_FEATURES.map((feature) => ({ feature: feature.key, access: 'none' })),
+    )
+  })
+
+  it('只覆寫有帶到的功能,其餘維持不開放', () => {
+    const parsed = parseInviteGrants([
+      { feature: 'courses', access: 'view' },
+      { feature: 'announcements', access: 'edit' },
+    ])
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const access = Object.fromEntries(parsed.grants.map((grant) => [grant.feature, grant.access]))
+    expect(access.courses).toBe('view')
+    expect(access.announcements).toBe('edit')
+    expect(access.about).toBe('none')
+    expect(access.dashboard).toBe('none')
+    expect(parsed.grants.map((grant) => grant.feature)).toEqual(
+      ADMIN_FEATURES.map((feature) => feature.key),
+    )
+  })
+
+  it('拒絕帳號管理、未知功能、錯誤格式與重複項目', () => {
+    expect(parseInviteGrants([{ feature: 'accounts', access: 'edit' }]).ok).toBe(false)
+    expect(parseInviteGrants([{ feature: 'accounts', access: 'edit' }])).toEqual({
+      ok: false,
+      error: '含有不可指派的功能',
+    })
+    expect(parseInviteGrants([{ feature: '系統', access: 'none' }]).ok).toBe(false)
+    expect(parseInviteGrants('edit').ok).toBe(false)
+    expect(parseInviteGrants(null).ok).toBe(false)
+    expect(parseInviteGrants([{ feature: 'courses', access: 'write' }]).ok).toBe(false)
+    expect(parseInviteGrants([null]).ok).toBe(false)
+    expect(
+      parseInviteGrants([
+        { feature: 'courses', access: 'view' },
+        { feature: 'courses', access: 'edit' },
+      ]).ok,
+    ).toBe(false)
   })
 })

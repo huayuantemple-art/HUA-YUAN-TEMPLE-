@@ -8,6 +8,7 @@
  * 否則 Auth 會拒絕寄信。預設導向正式後台的設定密碼頁。
  */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { parseInviteGrants } from '../../../packages/shared/src/staffAccess.ts'
 
 const DEFAULT_INVITE_REDIRECT = 'https://huayuan-admin-delta.vercel.app/set-password'
 
@@ -73,7 +74,7 @@ Deno.serve(async (req) => {
     .maybeSingle()
   if (caller?.role !== 'super_admin') return json(403, { error: 'forbidden' })
 
-  let payload: { action?: string; email?: string; user_id?: string }
+  let payload: { action?: string; email?: string; user_id?: string; grants?: unknown }
   try {
     payload = await req.json()
   } catch {
@@ -85,6 +86,12 @@ Deno.serve(async (req) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json(400, { error: '請填入有效的 Email' })
     }
+    // 舊版後台不帶 grants:維持不寫入,沒有列即全部不開放。
+    // 新版邀請視窗會帶上每個側欄功能;先驗證再寄信,避免寄出後才發現權限不合法。
+    const grantsProvided = Object.prototype.hasOwnProperty.call(payload, 'grants')
+    const parsedGrants = grantsProvided ? parseInviteGrants(payload.grants) : null
+    if (parsedGrants && !parsedGrants.ok) return json(400, { error: parsedGrants.error })
+
     const redirectTo = Deno.env.get('ADMIN_INVITE_REDIRECT_URL') || DEFAULT_INVITE_REDIRECT
     const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, {
       redirectTo,
@@ -95,7 +102,6 @@ Deno.serve(async (req) => {
       await deleteOrphanInvite(admin, email)
       return json(400, { error: inviteFailureMessage(error?.message) })
     }
-    // 新副人事不寫入 staff_permissions:沒有列即全部不開放,由主人事在帳號管理設定。
     const { error: profileError } = await admin
       .from('profiles')
       .insert({ id: invited.user.id, email, role: 'admin' })
@@ -103,7 +109,20 @@ Deno.serve(async (req) => {
       await admin.auth.admin.deleteUser(invited.user.id)
       return json(400, { error: profileError.message })
     }
-    return json(200, { user_id: invited.user.id })
+    if (parsedGrants?.ok) {
+      const { error: grantError } = await admin.from('staff_permissions').insert(
+        parsedGrants.grants.map((grant) => ({
+          profile_id: invited.user.id,
+          feature: grant.feature,
+          access: grant.access,
+        })),
+      )
+      if (grantError) {
+        await admin.auth.admin.deleteUser(invited.user.id)
+        return json(400, { error: '功能權限儲存失敗，邀請已取消，請再試一次' })
+      }
+    }
+    return json(200, { user_id: invited.user.id, grants_saved: parsedGrants?.ok === true })
   }
 
   if (payload.action === 'delete') {
